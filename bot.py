@@ -509,6 +509,19 @@ class Bot:
                 await asyncio.sleep(max(4, exc.retry))
 
 
+async def clear_command_lists(api, admin_id):
+    """Убираем оба списка версии 2.0. Обработчики команд и Mini App остаются."""
+    for scope in ({"type": "default"}, {"type": "chat", "chat_id": admin_id}):
+        try:
+            await api.call("deleteMyCommands", scope=scope)
+        except TelegramError as exc:
+            # Проблема с одним списком не должна мешать очистке другого и запуску бота.
+            logging.warning("Не удалось убрать список команд (%s), код Telegram %s",
+                            scope["type"], exc.code)
+        else:
+            logging.info("Список команд очищен (%s)", scope["type"])
+
+
 async def main():
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     cfg = Config()
@@ -519,15 +532,7 @@ async def main():
         bot = Bot(cfg, db, api, me)
         # Как и в прежней версии, один long polling процесс на токен.
         await api.call("deleteWebhook", drop_pending_updates=False)
-        commands = [dict(command=c, description=d) for c, d in (
-            ("start", "Открыть ДВИЖ"), ("menu", "Все ссылки"), ("stop", "Отключить рассылку"),
-            ("resume", "Включить рассылку"), ("help", "Помощь"), ("privacy", "Какие данные хранятся"))]
-        with suppress(TelegramError):
-            await api.call("setMyCommands", commands=commands)
-            await api.call("setMyCommands", commands=[{"command": "admin", "description": "Управление"},
-                {"command":"users","description":"База пользователей"},{"command":"stats","description":"Статистика"},
-                {"command":"post","description":"Новая рассылка"}] + commands,
-                           scope={"type": "chat", "chat_id": cfg.admin})
+        await clear_command_lists(api, cfg.admin)
         runner = web.AppRunner(make_app(bot), access_log=None)
         await runner.setup()
         await web.TCPSite(runner, "0.0.0.0", cfg.port).start()
